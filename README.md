@@ -21,7 +21,7 @@ reproducible on demand, plus `/api/test/*` endpoints so test data never depends 
 someone else did before you.
 
 Built by Andrii Bykov — test automation engineer, 11 years in testing.
-[LinkedIn](<LINKEDIN_URL>) · C# test suite against this API: [<tests repo>](<TESTS_REPO_URL>)
+[LinkedIn](https://www.linkedin.com/in/andrii-bykov-933357a8/) · C# test suite against this API: [<tests repo>](<TESTS_REPO_URL>)
 
 ## Run
 
