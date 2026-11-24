@@ -1,0 +1,203 @@
+// Data model of Broker Sandbox.
+//
+// Conventions:
+// - Money is stored as integer cents (Int) to avoid floating point errors.
+//   The API exposes it as a decimal number with 2 digits (1234.56).
+// - SQLite has no native enums, so enum-like fields are strings.
+//   Allowed values are listed in comments and enforced in src/domain/types.ts.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id                Int       @id @default(autoincrement())
+  email             String    @unique
+  passwordHash      String
+  name              String?
+  role              String    @default("client") // client | admin
+  status            String    @default("active") // active | blocked
+  // Every self-registered user gets an own sandbox. Admin actions
+  // (user list, blocking, price changes) are limited to the admin's sandbox.
+  sandboxId         String
+  balanceCents      Int       @default(0)
+  // Money reserved by active (new) buy orders. available = balance - reserved
+  reservedCents     Int       @default(0)
+  settings          String    @default("{}") // JSON, see src/modules/me
+  isDemo            Boolean   @default(false) // client@test.local / admin@test.local
+  createdByUserId   Int? // set for accounts created by seed scenarios
+  blockedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sessions        Session[]
+  orders          Order[]
+  positions       Position[]
+  transactions    Transaction[]
+  documents       Document[]
+  jobs            Job[]
+  idempotencyKeys IdempotencyKey[]
+
+  @@index([sandboxId])
+}
+
+// One row per login. The refresh token is stored only as a SHA-256 hash.
+// The access token (JWT) carries the session id, so logout works immediately.
+model Session {
+  id               String    @id
+  userId           Int
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Instrument {
+  id                 Int      @id @default(autoincrement())
+  ticker             String   @unique
+  name               String
+  sector             String
+  description        String
+  priceCents         Int
+  previousCloseCents Int
+  createdAt          DateTime @default(now())
+
+  orders         Order[]
+  positions      Position[]
+  priceOverrides PriceOverride[]
+}
+
+// Price set by an admin inside one sandbox. Other sandboxes keep the base price.
+model PriceOverride {
+  sandboxId    String
+  instrumentId Int
+  priceCents   Int
+  updatedAt    DateTime @updatedAt
+
+  instrument Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@id([sandboxId, instrumentId])
+}
+
+model Order {
+  id                  Int       @id @default(autoincrement())
+  userId              Int
+  instrumentId        Int
+  side                String // buy | sell
+  type                String // market | limit
+  quantity            Int
+  limitPriceCents     Int?
+  // For filled orders: execution price. For new orders: the limit price.
+  // For rejected orders: the price that was checked.
+  priceCents          Int
+  amountCents         Int
+  commissionCents     Int
+  // Money held for an active buy order (amount + commission at the limit price)
+  reservedCents       Int       @default(0)
+  status              String // new | filled | cancelled | rejected
+  rejectReason        String?
+  jobId               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  executedAt          DateTime?
+  cancelledAt         DateTime?
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instrument Instrument @relation(fields: [instrumentId], references: [id])
+
+  @@index([userId, status])
+  @@index([userId, createdAt])
+}
+
+model Position {
+  id               Int      @id @default(autoincrement())
+  userId           Int
+  instrumentId     Int
+  quantity         Int
+  // Quantity held by active (new) sell orders. available = quantity - reserved
+  reservedQuantity Int      @default(0)
+  avgPriceCents    Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instrument Instrument @relation(fields: [instrumentId], references: [id])
+
+  @@unique([userId, instrumentId])
+}
+
+model Transaction {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  type              String // deposit | buy | sell | commission
+  amountCents       Int // signed: + money in, - money out
+  balanceAfterCents Int
+  description       String
+  orderId           Int?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Document {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  filename  String
+  mimeType  String
+  sizeBytes Int
+  content   Bytes
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Long-running operation (POST /orders/bulk). Status: pending -> done | failed
+model Job {
+  id         String    @id
+  userId     Int
+  type       String
+  status     String
+  input      String // JSON
+  result     String? // JSON
+  processed  Int       @default(0)
+  total      Int
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Stored result of POST /orders sent with an Idempotency-Key header.
+// A repeat with the same key and body gets this response back instead of a new order.
+model IdempotencyKey {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  key            String
+  requestHash    String // SHA-256 of the normalized request body
+  responseStatus Int
+  responseBody   String // JSON
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+}

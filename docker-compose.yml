@@ -1,0 +1,19 @@
+# Local copy of the app: docker compose up --build
+# Data lives in the "broker-data" volume; POST /api/test/reset?scope=all recreates it.
+services:
+  api:
+    build: .
+    image: broker-sandbox:local
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      APP_MODE: ${APP_MODE:-local}
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+    volumes:
+      - broker-data:/data
+    restart: unless-stopped
+
+volumes:
+  broker-data:
