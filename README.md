@@ -7,6 +7,22 @@ a flaky endpoint and concurrency rules.
 
 All data is made up. Stage 1 of the project: API only, UI comes later.
 
+> Not a real broker and not financial software. Fictional tickers, fictional money,
+> no real accounts and no personal data. Built for practising test automation.
+
+## Why this exists
+
+Public practice APIs give you CRUD and little else — no idempotency, no 429, no async jobs,
+no concurrency conflicts. The cases that actually come up in interviews are the ones you
+cannot practise anywhere.
+
+So I built my own target: a small but honest API where every one of those cases is
+reproducible on demand, plus `/api/test/*` endpoints so test data never depends on what
+someone else did before you.
+
+Built by Andrii Bykov — test automation engineer, 11 years in testing.
+[LinkedIn](<LINKEDIN_URL>) · C# test suite against this API: [<tests repo>](<TESTS_REPO_URL>)
+
 ## Run
 
 ```bash
@@ -157,3 +173,7 @@ like `prisma migrate deploy`. For schema changes use `npx prisma migrate dev` as
 
 - One instance only: SQLite and in-memory rate-limit counters and job runner.
 - Jobs do not survive a restart: unfinished ones are marked `failed` on start.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
