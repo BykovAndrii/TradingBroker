@@ -54,6 +54,7 @@ describe("responses match JSON Schemas", () => {
   it("Instrument, InstrumentPage", async () => {
     await expectMatches("InstrumentPage", (await call("GET", "/instruments", { token: user.token })).body);
     await expectMatches("Instrument", (await call("GET", "/instruments/BYTW", { token: user.token })).body);
+    await expectMatches("PriceHistory", (await call("GET", "/instruments/BYTW/history", { token: user.token })).body);
   });
 
   it("Order (filled, new, rejected, cancelled), OrderPage", async () => {

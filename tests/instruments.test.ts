@@ -67,3 +67,35 @@ describe("GET /instruments", () => {
     expect(malformed.status).toBe(400);
   });
 });
+
+describe("GET /instruments/{ticker}/history", () => {
+  it("30 daily points, oldest first, ending with previousClose and the current price", async () => {
+    const res = await call("GET", "/instruments/BYTW/history", { token: user.token });
+    expect(res.status).toBe(200);
+    expect(res.body.ticker).toBe("BYTW");
+    const points = res.body.points as { date: string; price: number }[];
+    expect(points).toHaveLength(30);
+    expect(points.at(-1)).toMatchObject({ date: new Date().toISOString().slice(0, 10), price: 152.4 });
+    expect(points.at(-2)?.price).toBe(150.1);
+    const dates = points.map((p) => p.date);
+    expect(dates).toEqual([...dates].sort());
+  });
+
+  it("is deterministic and shorter histories are the tail of longer ones", async () => {
+    const first = await call("GET", "/instruments/QBIT/history?days=10", { token: user.token });
+    const again = await call("GET", "/instruments/QBIT/history?days=10", { token: user.token });
+    const long = await call("GET", "/instruments/QBIT/history?days=60", { token: user.token });
+    expect(again.body).toEqual(first.body);
+    expect(long.body.points.slice(-10)).toEqual(first.body.points);
+  });
+
+  it("400 for days out of range, 404 for an unknown ticker", async () => {
+    for (const days of ["1", "91", "abc"]) {
+      const res = await call("GET", `/instruments/BYTW/history?days=${days}`, { token: user.token });
+      expect(res.status, days).toBe(400);
+    }
+    const missing = await call("GET", "/instruments/NOPE/history", { token: user.token });
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("INSTRUMENT_NOT_FOUND");
+  });
+});

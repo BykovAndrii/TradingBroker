@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../db/client.js";
-import { instrumentView, priceMap, type InstrumentView } from "../../domain/pricing.js";
+import { currentPriceCents, instrumentView, priceHistory, priceMap, type InstrumentView } from "../../domain/pricing.js";
 import { SECTORS } from "../../domain/types.js";
 import { notFound } from "../../lib/errors.js";
 import { RouteGroup } from "../../lib/route.js";
@@ -23,6 +23,19 @@ export const InstrumentSchema = z
   .meta({ id: "Instrument" });
 
 export const InstrumentPageSchema = pageOf(InstrumentSchema, "InstrumentPage");
+
+export const PriceHistorySchema = z
+  .strictObject({
+    ticker: z.string().meta({ example: "BYTW" }),
+    points: z
+      .array(z.strictObject({ date: z.iso.date().meta({ example: "2026-12-10" }), price: Money.meta({ example: 152.4 }) }))
+      .meta({ description: "Oldest first. The last point is today (current price), the one before it is previousClose." }),
+  })
+  .meta({ id: "PriceHistory" });
+
+const HistoryQuery = z.object({
+  days: z.coerce.number().int().min(2).max(90).default(30).meta({ description: "Number of daily points, 2..90" }),
+});
 
 const SORT_FIELDS = ["ticker", "name", "sector", "price", "changePercent"] as const;
 const SORT_VALUES = SORT_FIELDS.flatMap((field) => [field, `-${field}`]) as [string, ...string[]];
@@ -95,6 +108,28 @@ export function instrumentRoutes(prefix: string) {
       if (!instrument) throw notFound("INSTRUMENT_NOT_FOUND", `Instrument ${ticker.toUpperCase()} not found`);
       const prices = await priceMap(prisma, currentUser(req).sandboxId);
       res.json(instrumentView(instrument, prices.get(instrument.id) ?? instrument.priceCents));
+    },
+  });
+
+  routes.add({
+    method: "get",
+    path: "/instruments/{ticker}/history",
+    tags: ["Instruments"],
+    summary: "Daily closing prices for a chart (made up, deterministic)",
+    description:
+      "Fake price history for the chart on the instrument page. The same ticker always gives the same curve; " +
+      "the last point is the current price in your sandbox, the one before it is previousClose.",
+    params: TickerParams,
+    query: HistoryQuery,
+    responses: { 200: { description: "Price history", schema: PriceHistorySchema } },
+    errors: { 404: ["INSTRUMENT_NOT_FOUND"] },
+    handler: async (req, res) => {
+      const { ticker } = parseParams(TickerParams, req);
+      const { days } = parseQuery(HistoryQuery, req);
+      const instrument = await prisma.instrument.findUnique({ where: { ticker: ticker.toUpperCase() } });
+      if (!instrument) throw notFound("INSTRUMENT_NOT_FOUND", `Instrument ${ticker.toUpperCase()} not found`);
+      const priceCents = await currentPriceCents(prisma, currentUser(req).sandboxId, instrument);
+      res.json({ ticker: instrument.ticker, points: priceHistory(instrument, priceCents, days) });
     },
   });
 

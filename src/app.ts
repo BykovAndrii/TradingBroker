@@ -10,7 +10,7 @@ import { ipLimiter, userLimiter } from "./middleware/rateLimit.js";
 import { requestContext } from "./middleware/requestContext.js";
 import { AuthResponseSchema } from "./modules/auth/schemas.js";
 import { authRoutes } from "./modules/auth/routes.js";
-import { InstrumentPageSchema, InstrumentSchema, instrumentRoutes } from "./modules/instruments/routes.js";
+import { InstrumentPageSchema, InstrumentSchema, PriceHistorySchema, instrumentRoutes } from "./modules/instruments/routes.js";
 import { meRoutes } from "./modules/me/routes.js";
 import { SettingsSchema, UserProfileSchema } from "./modules/me/schemas.js";
 import { metaRoutes } from "./modules/meta/routes.js";
@@ -24,6 +24,7 @@ import { AdminUserPageSchema, AdminUserSchema, adminRoutes } from "./modules/adm
 import { JobSchema, jobRoutes } from "./modules/jobs/routes.js";
 import { practiceRoutes } from "./modules/practice/routes.js";
 import { publishSchema } from "./openapi/document.js";
+import { webUi } from "./web.js";
 
 export const API_VERSIONS = ["v1"] as const;
 
@@ -31,6 +32,10 @@ export function createApp() {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
+
+  // 0. Web UI: static files and client-side routes. Before the rate limiters and the
+  //    access log: page assets do not count against API limits and do not flood the log.
+  app.use(webUi());
 
   // 1. Request id + access log
   app.use(requestContext);
@@ -83,8 +88,6 @@ export function createApp() {
     next();
   });
 
-  app.get("/", (_req, res) => res.redirect("/api/docs"));
-
   // 7. Nothing matched -> 404; anything thrown -> unified error JSON
   app.use(notFoundHandler);
   app.use(errorHandler);
@@ -97,6 +100,7 @@ export function createApp() {
     Settings: SettingsSchema,
     Instrument: InstrumentSchema,
     InstrumentPage: InstrumentPageSchema,
+    PriceHistory: PriceHistorySchema,
     Order: OrderSchema,
     OrderPage: OrderPageSchema,
     Portfolio: PortfolioSchema,
