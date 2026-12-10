@@ -1,11 +1,15 @@
-# Broker Sandbox API (working name)
+# Broker Sandbox (working name)
 
-Training REST API of a fictional broker: buy and sell made-up stocks, portfolio, orders, history.
-It is built as a **target for API test automation**: honest status codes, one error format,
-OpenAPI + Swagger UI, JSON Schemas for contract checks, idempotency, rate limits, async jobs,
-a flaky endpoint and concurrency rules.
+Training app of a fictional broker: buy and sell made-up stocks, portfolio, orders, history.
+It is built as a **target for test automation**:
 
-All data is made up. Stage 1 of the project: API only, UI comes later.
+- **API** — honest status codes, one error format, OpenAPI + Swagger UI, JSON Schemas for contract
+  checks, idempotency, rate limits, async jobs, a flaky endpoint and concurrency rules.
+- **Web UI** — the same broker in the browser: forms, sortable and filtered tables, dialogs, toasts,
+  tooltips, a custom calendar, file upload and download, native dialogs. The markup is deliberately
+  uneven, like in real projects (see [Web UI](#web-ui)).
+
+All data is made up.
 
 > Not a real broker and not financial software. Fictional tickers, fictional money,
 > no real accounts and no personal data. Built for practising test automation.
@@ -27,18 +31,22 @@ Built by Andrii Bykov — test automation engineer, 11 years in testing.
 
 ```bash
 # Docker (local copy)
-docker compose up --build          # http://localhost:3000/api/docs
+docker compose up --build          # UI: http://localhost:3000, API docs: /api/docs
 
 # Node 22+
 npm install                        # also generates the Prisma client
-npm run dev                        # http://localhost:3000/api/docs
+npm run build:web                  # once: builds the UI into web/dist
+npm run dev                        # API + built UI on http://localhost:3000
 ```
+
+Without `web/dist` the API works on its own and `/` redirects to Swagger UI.
 
 The app applies database migrations and creates reference data on start.
 Demo accounts: `client@test.local`, `admin@test.local`, password `Password1!`.
 
 | URL | What |
 |-----|------|
+| `/` | Web UI |
 | `/api/docs` | Swagger UI |
 | `/api/v1/openapi.json` | OpenAPI 3.0 document |
 | `/api/v1/schemas`, `/api/v1/schemas/{Name}` | JSON Schemas (draft-07) of key responses |
@@ -46,6 +54,41 @@ Demo accounts: `client@test.local`, `admin@test.local`, password `Password1!`.
 | `/api/health` | Health check |
 
 Settings are environment variables, see [.env.example](.env.example).
+
+## Web UI
+
+React + TypeScript, built with Vite into `web/dist` and served by the same Express server, so the UI
+and the API share one origin (no CORS). Every screen calls the public API; there are no hidden endpoints.
+
+| Path | Page |
+|------|------|
+| `/` | Home: what you can practise, demo accounts |
+| `/login`, `/register`, `/welcome` | Log in, sign up, first screen after sign-up |
+| `/market` | Instruments: sorting, sector filter, search with suggestions, pages, loading spinner |
+| `/market/{ticker}` | Price, chart, your position, Buy / Sell dialog with live totals and a tooltip |
+| `/portfolio` | Cash, positions, profit and loss, totals, Sell |
+| `/orders` | Status and period filters (custom calendar), cancel with confirmation, toasts |
+| `/history` | Operations with native date fields, rows per page, CSV export |
+| `/profile` | Name, password, documents (upload, download, delete with a native confirm), notification settings |
+| `/rules` | Business rules and error codes in plain English |
+| `/learn` | About the course |
+
+Filters live in the URL (`/orders?status=new&from=2026-12-01`), so a test can open a prepared state directly.
+Tokens are kept in `localStorage`, so Playwright `storageState` can save a logged-in session.
+An expired access token is refreshed once, silently; any other 401 sends the user to `/login`.
+
+**Uneven markup on purpose.** About a third of the key elements have `data-testid`; some are reachable
+only by role and accessible name; some are marked up badly (a `<div>` instead of a button, inputs
+without labels, a table inside a table); a few ids change on every page load. Comments in the code
+mark these places.
+
+```bash
+npm run dev            # API on :3000
+npm run dev:web        # UI with hot reload on :5173, proxies /api to :3000
+npm run build:web      # production build into web/dist
+```
+
+Build-time setting: `VITE_COURSE_URL` — where the course links lead (with UTM tags). Empty = the `/learn` page.
 
 ## Conventions
 
@@ -75,6 +118,7 @@ Settings are environment variables, see [.env.example](.env.example).
 | GET, PUT, PATCH | `/me/settings` | PUT = full replace (all fields required), PATCH = partial |
 | GET | `/instruments` | `page`, `size`, `sort=price` / `sort=-price`, `sector`, `q` |
 | GET | `/instruments/{ticker}` | 404 for unknown |
+| GET | `/instruments/{ticker}/history` | made-up daily prices for the chart, `days` 2..90, deterministic |
 | POST | `/orders` | 201 + `Location`; 400/422/409; `Idempotency-Key` |
 | GET | `/orders` | `status`, `side`, `ticker`, `from`, `to`, pagination |
 | GET | `/orders/{id}` | 404; 403 for someone else's order |
@@ -138,6 +182,10 @@ people's emails). Demo accounts share the `demo` sandbox. To practice admin test
 ## Code map
 
 ```
+web/                   the UI (React + Vite)
+  src/api/client.ts    the only place that calls the API: tokens, refresh, errors
+  src/pages/           one file per page
+  src/components/      layout, dialogs, toasts, calendar, chart, order dialog
 src/
   server.ts            start: migrate, seed reference data, listen
   app.ts               middleware order and route mounting — start reading here
@@ -160,9 +208,9 @@ so the documentation cannot drift away from the code.
 
 ```bash
 npm run dev            # watch mode
-npm run typecheck
+npm run typecheck      # API and UI
 npm run test:e2e       # needs a running server; API_BASE_URL=http://localhost:3000 by default
-npm run build && npm start
+npm run build && npm start   # API + UI
 npm run openapi:export # writes openapi.json
 ```
 
